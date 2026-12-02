@@ -57,6 +57,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
+	// The first 30-day attacks build takes about 9 seconds.
+	// Building it before listening keeps the old pod serving through a rollout.
+	warm, cancelWarm := context.WithTimeout(ctx, refreshTimeout)
+	if _, _, err := s.attacksCached(warm); err != nil {
+		logger.Warn("attack stats not warmed", "err", err)
+	}
+	cancelWarm()
+
 	go func() {
 		logger.Info("server listening", "port", port, "version", version)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -146,10 +154,14 @@ func (s *server) automergeHandler(w http.ResponseWriter, r *http.Request) {
 	writeStats(w, v, at)
 }
 
-func (s *server) attacksHandler(w http.ResponseWriter, r *http.Request) {
-	v, at, err := s.cache.getAt(r.Context(), "attacks", 5*time.Minute, func(ctx context.Context) (any, error) {
+func (s *server) attacksCached(ctx context.Context) (any, time.Time, error) {
+	return s.cache.getAt(ctx, "attacks", 5*time.Minute, func(ctx context.Context) (any, error) {
 		return s.attacks(ctx)
 	})
+}
+
+func (s *server) attacksHandler(w http.ResponseWriter, r *http.Request) {
+	v, at, err := s.attacksCached(r.Context())
 	if err != nil {
 		slog.Error("attack stats", "err", err)
 		writeJSONError(w, "stats are unavailable right now", http.StatusBadGateway)

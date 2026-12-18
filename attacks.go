@@ -57,6 +57,13 @@ type attackStats struct {
 	Kinds []attackKind `json:"kinds"`
 	// Walls: probes by the wall that answered them, busiest first.
 	Walls []attackWall `json:"walls"`
+	// Rolling: the 30-day total as it stood each day, oldest first. Empty before the gauge has history.
+	Rolling []attackDay `json:"rolling"`
+}
+
+type attackDay struct {
+	At    int64 `json:"at"`
+	Total int   `json:"total"`
 }
 
 type attackWall struct {
@@ -81,7 +88,7 @@ type attackPlace struct {
 }
 
 func (s *server) attacks(ctx context.Context) (attackStats, error) {
-	out := attackStats{Places: []attackPlace{}, Kinds: []attackKind{}, Walls: []attackWall{}}
+	out := attackStats{Places: []attackPlace{}, Kinds: []attackKind{}, Walls: []attackWall{}, Rolling: []attackDay{}}
 
 	// Loki evaluates on multiples of the step, so the grid sits on them too.
 	// The last bucket ends in the future, which keeps the newest probes in it.
@@ -220,7 +227,37 @@ func (s *server) attacks(ctx context.Context) (attackStats, error) {
 		}
 		return out.Walls[a].Wall < out.Walls[b].Wall
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+
+	// A total without Cloudflare's share would dip the line, so only a full one is kept.
+	if cfErr == nil {
+		setAttackTotal(out.Probes)
+	}
+	out.Rolling = s.rolling(ctx, now)
+	return out, nil
+}
+
+// rolling reads the gauge back from Prometheus, one point a day ending now.
+// max drops the pod label, so a rollout's two pods make one line.
+// A failed read leaves the line out and keeps the map.
+func (s *server) rolling(ctx context.Context, now time.Time) []attackDay {
+	days := []attackDay{}
+	sr, err := s.main.queryRange(ctx, `max(last_over_time(homelab_stats_attacks_30d[1d]))`,
+		now.Add(-29*24*time.Hour), now, 24*time.Hour)
+	if err != nil {
+		slog.Warn("rolling attack totals", "err", err)
+		return days
+	}
+	if len(sr) == 0 {
+		return days
+	}
+	for ts, v := range sr[0].points {
+		days = append(days, attackDay{At: ts, Total: int(v)})
+	}
+	sort.Slice(days, func(a, b int) bool { return days[a].At < days[b].At })
+	return days
 }
 
 // The city and region come from request headers, and the page prints them.

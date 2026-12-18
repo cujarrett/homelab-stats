@@ -65,6 +65,20 @@ func main() {
 	}
 	cancelWarm()
 
+	// Rebuilds the attacks on schedule, so the 30-day gauge stays current with no visitors.
+	go func() {
+		tick := time.NewTicker(5 * time.Minute)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				s.attacksCached(ctx) //nolint:errcheck
+			}
+		}
+	}()
+
 	go func() {
 		logger.Info("server listening", "port", port, "version", version)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

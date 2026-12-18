@@ -196,6 +196,7 @@ func TestAttacks(t *testing.T) {
 			{labels: map[string]string{"wall": "gateway"}, value: "9"},
 			{labels: map[string]string{"wall": "web"}, value: "48"},
 		}},
+		{"homelab_stats_attacks_30d", one("35888")},
 	})
 	defer loki.Close()
 
@@ -221,6 +222,9 @@ func TestAttacks(t *testing.T) {
 	}
 	if len(got.Walls) != 2 || got.Walls[0] != (attackWall{Wall: "web", Count: 48}) || got.Walls[1].Wall != "gateway" {
 		t.Errorf("walls = %+v, want web then gateway", got.Walls)
+	}
+	if len(got.Rolling) != 30 || got.Rolling[29].Total != 35888 || got.Rolling[0].At >= got.Rolling[29].At {
+		t.Errorf("rolling = %+v, want 30 days oldest first", got.Rolling)
 	}
 	if len(got.Places) != 1 {
 		t.Fatalf("places = %+v, want the two Dallas series merged, and the blank and forged ones left out", got.Places)
@@ -460,6 +464,11 @@ func TestAttacksCountsCloudflareBlocks(t *testing.T) {
 	}
 	if ashburn == nil || len(ashburn.Hits) != 1 || ashburn.Hits[0][1] != 100 {
 		t.Errorf("places = %+v, want both Ashburn hours in one 12-hour bucket, and nothing for the unknown data centre", got.Places)
+	}
+	rec := httptest.NewRecorder()
+	metricsHandler(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), "homelab_stats_attacks_30d 120\n") {
+		t.Errorf("metrics = %s, want the full total with Cloudflare's share as a gauge", rec.Body.String())
 	}
 	if auth != "Bearer secret" {
 		t.Errorf("authorization = %q, want the token with its newline trimmed", auth)

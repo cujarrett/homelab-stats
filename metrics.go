@@ -10,9 +10,12 @@ import (
 
 // Counters in Prometheus text format, written by hand to stay stdlib only.
 var (
-	metricsMu    sync.Mutex
-	requests     = map[string]int{}
-	staleServed  = map[string]int{}
+	metricsMu   sync.Mutex
+	requests    = map[string]int{}
+	staleServed = map[string]int{}
+	// attackTotal: the newest 30-day attack count, or -1 before one with Cloudflare's share is built.
+	// Prometheus keeps it 30 days, which gives the page its line of daily 30-day totals.
+	attackTotal  = -1
 	requestLabel = func(method, path string, code int) string {
 		return fmt.Sprintf(`method="%s",path="%s",code="%d"`, method, path, code)
 	}
@@ -49,6 +52,12 @@ func countStale(key string) {
 	metricsMu.Unlock()
 }
 
+func setAttackTotal(n int) {
+	metricsMu.Lock()
+	attackTotal = n
+	metricsMu.Unlock()
+}
+
 func metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	var b strings.Builder
 	metricsMu.Lock()
@@ -59,6 +68,10 @@ func metricsHandler(w http.ResponseWriter, _ *http.Request) {
 	b.WriteString("# TYPE homelab_stats_stale_served_total counter\n")
 	for _, k := range sortedKeys(staleServed) {
 		fmt.Fprintf(&b, "homelab_stats_stale_served_total{key=%q} %d\n", k, staleServed[k])
+	}
+	if attackTotal >= 0 {
+		b.WriteString("# TYPE homelab_stats_attacks_30d gauge\n")
+		fmt.Fprintf(&b, "homelab_stats_attacks_30d %d\n", attackTotal)
 	}
 	metricsMu.Unlock()
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")

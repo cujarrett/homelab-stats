@@ -167,7 +167,7 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 	nodes := map[string]*nodeStat{}
 	node := func(name string) *nodeStat {
 		if nodes[name] == nil {
-			nodes[name] = &nodeStat{Name: name, Role: "worker"}
+			nodes[name] = &nodeStat{Name: name}
 		}
 		return nodes[name]
 	}
@@ -210,6 +210,19 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 	for _, sr := range tempHistory {
 		node(sr.labels["nodename"]).Temperature = onGrid(sr, grid)
 	}
+	// A box outside Kubernetes, such as a Proxmox host, has no node role.
+	members, err := m.query(ctx, `max by (node) (kube_node_info)`)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		n.Role = "host"
+	}
+	for _, sm := range members {
+		if n := nodes[sm.labels["node"]]; n != nil {
+			n.Role = "worker"
+		}
+	}
 	roles, err := m.query(ctx, `kube_node_role{role="control-plane"}`)
 	if err != nil {
 		return nil, err
@@ -222,7 +235,9 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 
 	out := make([]nodeStat, 0, len(nodes))
 	for _, n := range nodes {
-		if n.Name == "" {
+		// Physical boxes only: VMs report no temperature, and retired machines stopped.
+		// Grafana keeps every VM and node.
+		if n.Name == "" || n.TemperatureC == nil {
 			continue
 		}
 		out = append(out, *n)

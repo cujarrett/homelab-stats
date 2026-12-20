@@ -339,7 +339,7 @@ func TestPlatformWithNoWorkspaces(t *testing.T) {
 }
 
 func TestAutomerge(t *testing.T) {
-	stats := `{"since":"2026-09-06","renovate":311,"me":33,"updated":"2026-10-18T17:16:51Z","days":[{"date":"2026-08-07","auto":0,"hand":9},{"date":"2026-09-06","auto":10,"hand":12}]}`
+	stats := `{"since":"2026-09-06","renovate":311,"me":33,"updated":"2026-10-18T17:16:51Z","days":[{"date":"2026-08-07","auto":0,"hand":9},{"date":"2026-09-06","auto":10,"hand":12}],"merges":[[1786157011,25682,0],[1788700000,42,1]]}`
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"files": map[string]any{"stats.json": map[string]string{"content": stats}}}) //nolint:errcheck
 	}))
@@ -350,7 +350,7 @@ func TestAutomerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := v.(automergeStats)
-	if got.Automatic != 311 || got.ByHand != 33 || got.Since != "2026-09-06" || len(got.Days) != 2 || got.Days[1] != (mergeDay{"2026-09-06", 10, 12}) {
+	if got.Automatic != 311 || got.ByHand != 33 || got.Since != "2026-09-06" || len(got.Days) != 2 || got.Days[1] != (mergeDay{"2026-09-06", 10, 12}) || len(got.Merges) != 2 || got.Merges[1] != [3]int64{1788700000, 42, 1} {
 		t.Errorf("automerge = %+v", got)
 	}
 }

@@ -20,6 +20,8 @@ type automergeStats struct {
 	ByHand    int        `json:"byHand"`
 	Updated   string     `json:"updated"`
 	Days      []mergeDay `json:"days"`
+	// One row per PR: when it merged, seconds it was open, and 1 when it merged on its own.
+	Merges [][3]int64 `json:"merges"`
 }
 
 type mergeDay struct {
@@ -67,14 +69,19 @@ func (g gist) automerge(ctx context.Context) (any, error) {
 			Auto int    `json:"auto"`
 			Hand int    `json:"hand"`
 		} `json:"days"`
+		Merges [][3]int64 `json:"merges"`
 	}
 	if err := json.Unmarshal([]byte(file.Content), &raw); err != nil {
 		return nil, fmt.Errorf("decode stats.json: %w", err)
 	}
 
-	out := automergeStats{Since: raw.Since, Automatic: raw.Renovate, ByHand: raw.Me, Updated: raw.Updated, Days: []mergeDay{}}
+	out := automergeStats{Since: raw.Since, Automatic: raw.Renovate, ByHand: raw.Me, Updated: raw.Updated, Days: []mergeDay{}, Merges: raw.Merges}
 	for _, d := range raw.Days {
 		out.Days = append(out.Days, mergeDay{Date: d.Date, Automatic: d.Auto, ByHand: d.Hand})
+	}
+	// An empty list, never null, so the post can loop over it before the gist carries any rows.
+	if out.Merges == nil {
+		out.Merges = [][3]int64{}
 	}
 	return out, nil
 }

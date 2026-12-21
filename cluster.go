@@ -55,6 +55,8 @@ type appTotals struct {
 type nodeStat struct {
 	Name         string     `json:"name"`
 	Role         string     `json:"role"`
+	Pods         int        `json:"pods"`
+	Cores        int        `json:"cores"`
 	MemoryBytes  float64    `json:"memoryBytes"`
 	TemperatureC *float64   `json:"temperatureC"`
 	Temperature  []*float64 `json:"temperature"`
@@ -194,6 +196,13 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 	for _, sm := range total {
 		node(sm.labels["nodename"]).MemoryBytes = sm.value
 	}
+	cores, err := m.query(ctx, `count by (nodename)(node_cpu_seconds_total{mode="idle"} `+byNode+`)`)
+	if err != nil {
+		return nil, err
+	}
+	for _, sm := range cores {
+		node(sm.labels["nodename"]).Cores = int(sm.value)
+	}
 	temps, err := m.query(ctx, `max by (nodename)(node_hwmon_temp_celsius `+byNode+`)`)
 	if err != nil {
 		return nil, err
@@ -233,11 +242,20 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 		}
 	}
 
+	pods, err := m.query(ctx, `count by (node)(kube_pod_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1))`)
+	if err != nil {
+		return nil, err
+	}
+	for _, sm := range pods {
+		if n := nodes[sm.labels["node"]]; n != nil {
+			n.Pods = int(sm.value)
+		}
+	}
+
 	out := make([]nodeStat, 0, len(nodes))
 	for _, n := range nodes {
-		// Physical boxes only: VMs report no temperature, and retired machines stopped.
-		// Grafana keeps every VM and node.
-		if n.Name == "" || n.TemperatureC == nil {
+		// A retired machine has history in the range and no memory reading now.
+		if n.Name == "" || n.MemoryBytes == 0 {
 			continue
 		}
 		out = append(out, *n)

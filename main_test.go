@@ -101,10 +101,12 @@ func TestCluster(t *testing.T) {
 		{`node_network_transmit`, one("1400000")},
 		{`node_disk_read`, one("NaN")},
 		{`node_disk_written`, one("1500000")},
+		{`count by (nodename)(node_cpu_seconds_total`, []promResult{node("work-1", "4")}},
 		{`node_cpu_seconds_total{mode="idle"}`, []promResult{node("work-1", "12.345"), node("ctrl-1", "22"), node("prod-vm-1", "5")}},
 		{`node_memory_MemAvailable_bytes`, []promResult{node("work-1", "60"), node("ctrl-1", "58")}},
 		{`max by (nodename)(node_memory_MemTotal_bytes`, []promResult{node("work-1", "8000000000"), node("ctrl-1", "16000000000")}},
 		{`node_hwmon_temp_celsius`, []promResult{node("work-1", "41.456"), node("ctrl-1", "44")}},
+		{`count by (node)(kube_pod_info`, []promResult{{labels: map[string]string{"node": "ctrl-1"}, value: "8"}}},
 		{`max by (node) (kube_node_info)`, []promResult{{labels: map[string]string{"node": "ctrl-1"}, value: "1"}}},
 		{`kube_node_role`, []promResult{{labels: map[string]string{"node": "ctrl-1", "role": "control-plane"}, value: "1"}}},
 	})
@@ -166,7 +168,7 @@ func TestCluster(t *testing.T) {
 	if *got.Network.In[0] != 1300000 {
 		t.Errorf("network in = %v", *got.Network.In[0])
 	}
-	if len(got.PerNode) != 2 || got.PerNode[0].Name != "ctrl-1" || got.PerNode[0].Role != "control-plane" || got.PerNode[1].Role != "host" {
+	if len(got.PerNode) != 2 || got.PerNode[0].Name != "ctrl-1" || got.PerNode[0].Role != "control-plane" || got.PerNode[0].Pods != 8 || got.PerNode[1].Role != "host" || got.PerNode[1].Cores != 4 {
 		t.Fatalf("per node = %+v", got.PerNode)
 	}
 	if len(got.PerNode[1].Temperature) != 48 || *got.PerNode[1].Temperature[0] != 41.46 {

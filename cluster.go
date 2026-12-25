@@ -173,7 +173,13 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 	nodes := map[string]*nodeStat{}
 	node := func(name string) *nodeStat {
 		if nodes[name] == nil {
-			nodes[name] = &nodeStat{Name: name}
+			// Every chart starts as gaps, so a machine too new to have history still sends full arrays.
+			nodes[name] = &nodeStat{
+				Name:        name,
+				Temperature: make([]*float64, len(grid)),
+				CPU:         make([]*float64, len(grid)),
+				Memory:      make([]*float64, len(grid)),
+			}
 		}
 		return nodes[name]
 	}

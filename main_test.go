@@ -104,7 +104,7 @@ func TestCluster(t *testing.T) {
 		{`count by (nodename)(node_cpu_seconds_total`, []promResult{node("node-1", "4")}},
 		{`node_cpu_seconds_total{mode="idle"}`, []promResult{node("node-1", "12.345"), node("fleet-hub-control-plane-1", "22"), node("prod-vm-1", "5")}},
 		{`node_memory_MemAvailable_bytes`, []promResult{node("node-1", "60"), node("fleet-hub-control-plane-1", "58")}},
-		{`max by (nodename)(node_memory_MemTotal_bytes`, []promResult{node("node-1", "8000000000"), node("fleet-hub-control-plane-1", "16000000000")}},
+		{`max by (nodename)(node_memory_MemTotal_bytes`, []promResult{node("node-1", "8000000000"), node("fleet-hub-control-plane-1", "16000000000"), node("prod-new-vm-1", "8000000000")}},
 		{`node_hwmon_temp_celsius`, []promResult{node("node-1", "41.456"), node("fleet-hub-control-plane-1", "44")}},
 		{`count by (node)(kube_pod_info`, []promResult{{labels: map[string]string{"node": "fleet-hub-control-plane-1"}, value: "8"}}},
 		{`node_uname_info{job="proxmox-hosts"}`, []promResult{node("node-1", "1")}},
@@ -167,8 +167,12 @@ func TestCluster(t *testing.T) {
 	if *got.Network.In[0] != 1300000 {
 		t.Errorf("network in = %v", *got.Network.In[0])
 	}
-	if len(got.PerNode) != 2 || got.PerNode[0].Name != "fleet-hub-control-plane-1" || got.PerNode[0].Role != "control-plane" || got.PerNode[0].Pods != 8 || got.PerNode[1].Role != "host" || got.PerNode[1].Cores != 4 {
+	if len(got.PerNode) != 3 || got.PerNode[0].Name != "fleet-hub-control-plane-1" || got.PerNode[0].Role != "control-plane" || got.PerNode[0].Pods != 8 || got.PerNode[1].Role != "host" || got.PerNode[1].Cores != 4 {
 		t.Fatalf("per node = %+v", got.PerNode)
+	}
+	// A VM newer than the last grid point has a memory reading now and no history yet.
+	if vm := got.PerNode[2]; len(vm.CPU) != 48 || len(vm.Memory) != 48 || len(vm.Temperature) != 48 {
+		t.Errorf("%s has %d cpu, %d memory and %d temperature points, want 48 gaps each", vm.Name, len(vm.CPU), len(vm.Memory), len(vm.Temperature))
 	}
 	if len(got.PerNode[1].Temperature) != 48 || *got.PerNode[1].Temperature[0] != 41.46 {
 		t.Errorf("node-1 temperature series = %v, want 48 points starting at 41.46", got.PerNode[1].Temperature)

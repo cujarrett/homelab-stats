@@ -93,7 +93,7 @@ func TestCluster(t *testing.T) {
 		{`kube_node_status_condition`, one("4")},
 		{`count(kube_node_info)`, one("4")},
 		{`count(node_cpu_seconds_total`, one("16")},
-		{`count(kube_pod_status_phase`, one("145")},
+		{`(fleet_hub_)?kube_pod_status_phase`, one("145")},
 		{`health_status="Healthy"`, one("44")},
 		{`count(argocd_app_info)`, one("45")},
 		{`sum(node_memory_MemTotal_bytes)`, one("42000000000")},
@@ -101,14 +101,13 @@ func TestCluster(t *testing.T) {
 		{`node_network_transmit`, one("1400000")},
 		{`node_disk_read`, one("NaN")},
 		{`node_disk_written`, one("1500000")},
-		{`count by (nodename)(node_cpu_seconds_total`, []promResult{node("work-1", "4")}},
-		{`node_cpu_seconds_total{mode="idle"}`, []promResult{node("work-1", "12.345"), node("ctrl-1", "22"), node("prod-vm-1", "5")}},
-		{`node_memory_MemAvailable_bytes`, []promResult{node("work-1", "60"), node("ctrl-1", "58")}},
-		{`max by (nodename)(node_memory_MemTotal_bytes`, []promResult{node("work-1", "8000000000"), node("ctrl-1", "16000000000")}},
-		{`node_hwmon_temp_celsius`, []promResult{node("work-1", "41.456"), node("ctrl-1", "44")}},
-		{`count by (node)(kube_pod_info`, []promResult{{labels: map[string]string{"node": "ctrl-1"}, value: "8"}}},
-		{`max by (node) (kube_node_info)`, []promResult{{labels: map[string]string{"node": "ctrl-1"}, value: "1"}}},
-		{`kube_node_role`, []promResult{{labels: map[string]string{"node": "ctrl-1", "role": "control-plane"}, value: "1"}}},
+		{`count by (nodename)(node_cpu_seconds_total`, []promResult{node("node-1", "4")}},
+		{`node_cpu_seconds_total{mode="idle"}`, []promResult{node("node-1", "12.345"), node("fleet-hub-control-plane-1", "22"), node("prod-vm-1", "5")}},
+		{`node_memory_MemAvailable_bytes`, []promResult{node("node-1", "60"), node("fleet-hub-control-plane-1", "58")}},
+		{`max by (nodename)(node_memory_MemTotal_bytes`, []promResult{node("node-1", "8000000000"), node("fleet-hub-control-plane-1", "16000000000")}},
+		{`node_hwmon_temp_celsius`, []promResult{node("node-1", "41.456"), node("fleet-hub-control-plane-1", "44")}},
+		{`count by (node)(kube_pod_info`, []promResult{{labels: map[string]string{"node": "fleet-hub-control-plane-1"}, value: "8"}}},
+		{`node_uname_info{job="proxmox-hosts"}`, []promResult{node("node-1", "1")}},
 	})
 	defer main.Close()
 	avail := fakeProm(t, []struct {
@@ -168,14 +167,14 @@ func TestCluster(t *testing.T) {
 	if *got.Network.In[0] != 1300000 {
 		t.Errorf("network in = %v", *got.Network.In[0])
 	}
-	if len(got.PerNode) != 2 || got.PerNode[0].Name != "ctrl-1" || got.PerNode[0].Role != "control-plane" || got.PerNode[0].Pods != 8 || got.PerNode[1].Role != "host" || got.PerNode[1].Cores != 4 {
+	if len(got.PerNode) != 2 || got.PerNode[0].Name != "fleet-hub-control-plane-1" || got.PerNode[0].Role != "control-plane" || got.PerNode[0].Pods != 8 || got.PerNode[1].Role != "host" || got.PerNode[1].Cores != 4 {
 		t.Fatalf("per node = %+v", got.PerNode)
 	}
 	if len(got.PerNode[1].Temperature) != 48 || *got.PerNode[1].Temperature[0] != 41.46 {
-		t.Errorf("work-1 temperature series = %v, want 48 points starting at 41.46", got.PerNode[1].Temperature)
+		t.Errorf("node-1 temperature series = %v, want 48 points starting at 41.46", got.PerNode[1].Temperature)
 	}
 	if *got.PerNode[1].CPU[0] != 12.35 || *got.PerNode[1].TemperatureC != 41.46 {
-		t.Errorf("work-1 cpu %v temp %v, want values rounded to 2 places", *got.PerNode[1].CPU[0], *got.PerNode[1].TemperatureC)
+		t.Errorf("node-1 cpu %v temp %v, want values rounded to 2 places", *got.PerNode[1].CPU[0], *got.PerNode[1].TemperatureC)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -94,6 +95,9 @@ const availabilityUp = `clamp_max((count(up{job="node-exporter"} == 1) >= bool 3
 // Joins node-exporter series to the node's hostname, so names never come from IPs.
 const byNode = `* on(instance) group_left(nodename) node_uname_info`
 
+// Pods on every cluster. Metrics from fleet-hub carry a fleet_hub_ prefix.
+const runningPods = `count({__name__=~"(fleet_hub_)?kube_pod_status_phase",phase="Running"} == 1)`
+
 func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clusterStats, error) {
 	out := clusterStats{Range: key}
 
@@ -115,7 +119,7 @@ func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clu
 		{`sum(kube_node_status_condition{condition="Ready",status="true"})`, &out.Nodes.Ready},
 		{`count(kube_node_info)`, &out.Nodes.Total},
 		{`count(node_cpu_seconds_total{mode="idle"})`, &out.Nodes.Cores},
-		{`count(kube_pod_status_phase{phase="Running"} == 1)`, &out.Pods},
+		{runningPods, &out.Pods},
 		{`count(argocd_app_info)`, &out.Apps.Total},
 		{`count(argocd_app_info{health_status="Healthy",sync_status="Synced"})`, &out.Apps.Synced},
 	}
@@ -144,7 +148,7 @@ func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clu
 		}
 		return onGrid(res[0], out.Timestamps), nil
 	}
-	if out.PodSeries, err = rangeOne(`count(kube_pod_status_phase{phase="Running"} == 1)`); err != nil {
+	if out.PodSeries, err = rangeOne(runningPods); err != nil {
 		return out, err
 	}
 	if out.Network.In, err = rangeOne(`sum(rate(node_network_receive_bytes_total{device="eth0"}[` + w + `]))`); err != nil {
@@ -219,30 +223,24 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 	for _, sr := range tempHistory {
 		node(sr.labels["nodename"]).Temperature = onGrid(sr, grid)
 	}
-	// A box outside Kubernetes, such as a Proxmox host, has no node role.
-	members, err := m.query(ctx, `max by (node) (kube_node_info)`)
+	hosts, err := m.query(ctx, `node_uname_info{job="proxmox-hosts"}`)
 	if err != nil {
 		return nil, err
 	}
-	for _, n := range nodes {
-		n.Role = "host"
-	}
-	for _, sm := range members {
-		if n := nodes[sm.labels["node"]]; n != nil {
-			n.Role = "worker"
-		}
-	}
-	roles, err := m.query(ctx, `kube_node_role{role="control-plane"}`)
-	if err != nil {
-		return nil, err
-	}
-	for _, sm := range roles {
-		if n := nodes[sm.labels["node"]]; n != nil {
+	// Everything that is not a Proxmox host is a cluster VM, named <cluster>-<role>-<n>.
+	for name, n := range nodes {
+		n.Role = "worker"
+		if strings.Contains(name, "-control-plane-") {
 			n.Role = "control-plane"
 		}
 	}
+	for _, sm := range hosts {
+		if n := nodes[sm.labels["nodename"]]; n != nil {
+			n.Role = "host"
+		}
+	}
 
-	pods, err := m.query(ctx, `count by (node)(kube_pod_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1))`)
+	pods, err := m.query(ctx, `count by (node)(kube_pod_info and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1)) or count by (node)(fleet_hub_kube_pod_info and on(namespace, pod) (fleet_hub_kube_pod_status_phase{phase="Running"} == 1))`)
 	if err != nil {
 		return nil, err
 	}

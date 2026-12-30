@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,13 +61,13 @@ func fakeProm(t *testing.T, answers []struct {
 
 func one(v string) []promResult { return []promResult{{labels: map[string]string{}, value: v}} }
 
-func testServer(main, avail, gistURL string) *server {
+func testServer(main, avail, exporterURL string) *server {
 	c := &http.Client{Timeout: 5 * time.Second}
 	return &server{
 		main:         prometheus{base: main, client: c},
 		availability: prometheus{base: avail, client: c},
 		loki:         prometheus{base: main, client: c},
-		gist:         gist{url: gistURL, client: c},
+		github:       githubExporter{base: exporterURL, client: c},
 		cloudflare:   cloudflare{tokenFile: "/nonexistent/token", client: c},
 		cache:        newCache(),
 		now:          func() time.Time { return time.Unix(1792300000, 0) },
@@ -345,13 +346,16 @@ func TestPlatformWithNoWorkspaces(t *testing.T) {
 }
 
 func TestAutomerge(t *testing.T) {
-	stats := `{"since":"2026-09-06","renovate":311,"me":33,"updated":"2026-10-18T17:16:51Z","days":[{"date":"2026-08-07","auto":0,"hand":9},{"date":"2026-09-06","auto":10,"hand":12}],"merges":[[1786157011,25682,0],[1788700000,42,1]]}`
-	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"files": map[string]any{"stats.json": map[string]string{"content": stats}}}) //nolint:errcheck
+	stats := `{"since":"2026-09-06","automatic":311,"byHand":33,"updated":"2026-10-18T17:16:51Z","days":[{"date":"2026-08-07","automatic":0,"byHand":9},{"date":"2026-09-06","automatic":10,"byHand":12}],"merges":[[1786157011,25682,0],[1788700000,42,1]]}`
+	exporter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/merges" {
+			t.Errorf("path = %s, want /merges", r.URL.Path)
+		}
+		io.WriteString(w, stats) //nolint:errcheck
 	}))
-	defer gh.Close()
+	defer exporter.Close()
 
-	v, err := testServer("http://unused", "http://unused", gh.URL).gist.automerge(context.Background())
+	v, err := testServer("http://unused", "http://unused", exporter.URL).github.automerge(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,6 @@
 # homelab-stats
 
-Read-only JSON for the homelab section on [mattjarrett.dev](https://mattjarrett.dev). Every number comes from a fixed list of Prometheus and Loki queries or the blog-stats gist, and nothing from a request reaches a query except the choice of range.
+Read-only JSON for the homelab section on [mattjarrett.dev](https://mattjarrett.dev). Every number comes from a fixed list of Prometheus and Loki queries, Cloudflare's analytics or [github-exporter](https://github.com/cujarrett/github-exporter), and nothing from a request reaches a query except the choice of range.
 
 ## Commands
 
@@ -50,7 +50,7 @@ Attack sources are reported as a city, with coordinates rounded to about 11 km. 
 | `LOKI_URL` | No | `http://loki.monitoring.svc.cluster.local:3100` | Loki, for the Traefik access logs |
 | `CLOUDFLARE_TOKEN_FILE` | No | `/secrets/cloudflare-token/CLOUDFLARE_TOKEN` | Cloudflare token with Zone Analytics Read. With no file, the attacks answer has no WAF count |
 | `CLOUDFLARE_API_URL` | No | `https://api.cloudflare.com/client/v4` | Cloudflare API |
-| `STATS_GIST_ID` | No | `bae61e2f9258ad06f4f123b138803a4c` | Gist the [blog-stats workflow](https://github.com/cujarrett/github-exporter#blog-stats) writes |
+| `GITHUB_EXPORTER_URL` | No | `http://github-exporter.github-exporter.svc.cluster.local` | [github-exporter](https://github.com/cujarrett/github-exporter), for the merge counts |
 
 ## Deployment
 

@@ -16,9 +16,6 @@ import (
 // Falls back to "dev" when running locally with go run.
 var version = "dev"
 
-// The gist the blog-stats workflow in github-exporter writes every hour.
-const defaultGistID = "bae61e2f9258ad06f4f123b138803a4c"
-
 func main() {
 	port := envOr("PORT", "8080")
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
@@ -29,7 +26,7 @@ func main() {
 		main:         prometheus{base: envOr("PROMETHEUS_URL", "http://monitoring-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090"), client: httpClient},
 		availability: prometheus{base: envOr("AVAILABILITY_PROMETHEUS_URL", "http://prometheus-cluster-availability.monitoring.svc.cluster.local:9090"), client: httpClient},
 		loki:         prometheus{base: envOr("LOKI_URL", "http://loki.monitoring.svc.cluster.local:3100") + "/loki", client: httpClient},
-		gist:         gist{url: "https://api.github.com/gists/" + envOr("STATS_GIST_ID", defaultGistID), client: httpClient},
+		github:       githubExporter{base: envOr("GITHUB_EXPORTER_URL", "http://github-exporter.github-exporter.svc.cluster.local"), client: httpClient},
 		cloudflare: cloudflare{
 			base:      envOr("CLOUDFLARE_API_URL", "https://api.cloudflare.com/client/v4"),
 			tokenFile: envOr("CLOUDFLARE_TOKEN_FILE", "/secrets/cloudflare-token/CLOUDFLARE_TOKEN"),
@@ -106,7 +103,7 @@ type server struct {
 	availability prometheus
 	// Loki answers metric queries in the Prometheus response shape, under /loki.
 	loki       prometheus
-	gist       gist
+	github     githubExporter
 	cloudflare cloudflare
 	cache      *cache
 	now        func() time.Time
@@ -158,8 +155,8 @@ func (s *server) platformHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) automergeHandler(w http.ResponseWriter, r *http.Request) {
-	// The gist changes at most hourly, and GitHub allows 60 unauthenticated reads an hour.
-	v, at, err := s.cache.getAt(r.Context(), "automerge", 10*time.Minute, s.gist.automerge)
+	// github-exporter recounts every 10 minutes.
+	v, at, err := s.cache.getAt(r.Context(), "automerge", 10*time.Minute, s.github.automerge)
 	if err != nil {
 		slog.Error("automerge stats", "err", err)
 		writeJSONError(w, "stats are unavailable right now", http.StatusBadGateway)

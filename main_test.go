@@ -121,6 +121,7 @@ func TestCluster(t *testing.T) {
 		{`(fleet_hub_)?kube_pod_status_phase`, one("145")},
 		{`health_status="Healthy"`, one("44")},
 		{`count(argocd_app_info)`, one("45")},
+		{`traefik_service_requests_total`, one("19432.6")},
 		{`sum(node_memory_MemTotal_bytes)`, one("42000000000")},
 		{`node_network_receive`, one("1300000")},
 		{`node_network_transmit`, one("1400000")},
@@ -185,6 +186,9 @@ func TestCluster(t *testing.T) {
 	}
 	if got.Nodes != (nodeTotals{Ready: 4, Total: 4, Cores: 16, MemoryBytes: 42e9}) || got.Pods != 145 || got.Apps != (appTotals{Synced: 44, Total: 45}) {
 		t.Errorf("totals = %+v pods %d apps %+v", got.Nodes, got.Pods, got.Apps)
+	}
+	if got.Requests1d != 19432 {
+		t.Errorf("requests in the last day = %d, want 19432", got.Requests1d)
 	}
 	if len(got.Timestamps) != 48 || len(got.PodSeries) != 48 {
 		t.Fatalf("1d grid has %d timestamps and %d pod points, want 48", len(got.Timestamps), len(got.PodSeries))
@@ -436,6 +440,24 @@ func TestCacheRefreshesInBackground(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Error("the background refresh never replaced the old value")
+}
+
+func TestVisitorIsNeverCached(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/stats/visitor", nil)
+	r.Header.Set("Cf-Ipcity", "São Paulo")
+	w := httptest.NewRecorder()
+	visitorHandler(w, r)
+
+	var got map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["city"] != "São Paulo" {
+		t.Errorf("city = %q", got["city"])
+	}
+	if cc := w.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Errorf("Cache-Control = %q", cc)
+	}
 }
 
 func TestMetricsEndpoint(t *testing.T) {

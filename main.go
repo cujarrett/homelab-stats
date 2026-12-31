@@ -43,6 +43,7 @@ func main() {
 	mux.HandleFunc("GET /stats/platform", s.platformHandler)
 	mux.HandleFunc("GET /stats/automerge", s.automergeHandler)
 	mux.HandleFunc("GET /stats/attacks", s.attacksHandler)
+	mux.HandleFunc("GET /stats/visitor", visitorHandler)
 	mux.HandleFunc("/", notFoundHandler)
 
 	srv := &http.Server{
@@ -179,6 +180,14 @@ func (s *server) attacksHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeStats(w, v, at)
+}
+
+// visitorHandler tells a visitor the city Cloudflare wrote on their own request.
+// The answer differs per person, so nothing may cache it.
+func visitorHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
+	json.NewEncoder(w).Encode(map[string]string{"city": r.Header.Get("Cf-Ipcity")}) //nolint:errcheck
 }
 
 func healthHandler(w http.ResponseWriter, _ *http.Request) {

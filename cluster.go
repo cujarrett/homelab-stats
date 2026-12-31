@@ -37,11 +37,13 @@ type clusterStats struct {
 	Nodes                nodeTotals `json:"nodes"`
 	Pods                 int        `json:"pods"`
 	Apps                 appTotals  `json:"apps"`
-	Timestamps           []int64    `json:"timestamps"`
-	PodSeries            []*float64 `json:"podSeries"`
-	PerNode              []nodeStat `json:"perNode"`
-	Network              network    `json:"network"`
-	Disk                 disk       `json:"disk"`
+	// Requests1d: what the public sites answered in the last 24 hours, for every range.
+	Requests1d int        `json:"requests1d"`
+	Timestamps []int64    `json:"timestamps"`
+	PodSeries  []*float64 `json:"podSeries"`
+	PerNode    []nodeStat `json:"perNode"`
+	Network    network    `json:"network"`
+	Disk       disk       `json:"disk"`
 }
 
 type nodeTotals struct {
@@ -103,6 +105,10 @@ const byNode = `* on(instance) group_left(nodename) node_uname_info`
 // Pods on every cluster. Metrics from fleet-hub carry a fleet_hub_ prefix.
 const runningPods = `count({__name__=~"(fleet_hub_)?kube_pod_status_phase",phase="Running"} == 1)`
 
+// Requests Traefik passed to the public sites. Internal tools and machine endpoints are left out,
+// because Grafana alone would double the number. A new site joins by adding its namespace here.
+const siteRequests = `sum(increase(traefik_service_requests_total{exported_service=~"httproute-(guest-.*|jerks|js-pollock|kentjarrett-com|launchpad|mattjarrett-com|mattjarrett-dev|my-vinyl-my-vinyl-gw|platform-connections-demo|platform-graph-demo|roundtrip)-.*"}[1d]))`
+
 func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clusterStats, error) {
 	out := clusterStats{Range: key}
 
@@ -126,6 +132,7 @@ func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clu
 		{`count(kube_node_info)`, &out.Nodes.Total},
 		{`count(node_cpu_seconds_total{mode="idle"})`, &out.Nodes.Cores},
 		{runningPods, &out.Pods},
+		{siteRequests, &out.Requests1d},
 		{`count(argocd_app_info)`, &out.Apps.Total},
 		{`count(argocd_app_info{health_status="Healthy",sync_status="Synced"})`, &out.Apps.Synced},
 	}

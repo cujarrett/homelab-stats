@@ -28,6 +28,9 @@ type clusterStats struct {
 	Availability30d    *float64 `json:"availability30d"`
 	LastPowerOutage    *string  `json:"lastPowerOutage"`
 	LastInternetOutage *string  `json:"lastInternetOutage"`
+	// Unix time of the clock hour the outage fell in. Set only for the first 24 hours.
+	PowerOutageHour    *int64 `json:"powerOutageHour"`
+	InternetOutageHour *int64 `json:"internetOutageHour"`
 	// Set only when no outage is on record: the first day the archive watched for one.
 	PowerWatchedSince    *string    `json:"powerWatchedSince"`
 	InternetWatchedSince *string    `json:"internetWatchedSince"`
@@ -79,6 +82,8 @@ type availabilityStats struct {
 	Percent30d           *float64
 	LastPower            *string
 	LastInternet         *string
+	PowerHour            *int64
+	InternetHour         *int64
 	PowerWatchedSince    *string
 	InternetWatchedSince *string
 }
@@ -108,6 +113,7 @@ func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clu
 	})
 	if a, ok := avail.(availabilityStats); ok && err == nil {
 		out.Availability30d, out.LastPowerOutage, out.LastInternetOutage = a.Percent30d, a.LastPower, a.LastInternet
+		out.PowerOutageHour, out.InternetOutageHour = a.PowerHour, a.InternetHour
 		out.PowerWatchedSince, out.InternetWatchedSince = a.PowerWatchedSince, a.InternetWatchedSince
 	}
 
@@ -280,34 +286,46 @@ func (s *server) availabilityStats(ctx context.Context) (availabilityStats, erro
 		r := math.Floor(pct*10000) / 10000
 		out.Percent30d = &r
 	}
-	// Day only. The exact minute the house lost power is nobody else's business.
-	day := func(expr string) (*string, error) {
-		ts, ok, err := a.scalar(ctx, expr)
-		if err != nil || !ok {
-			return nil, err
-		}
+	day := func(ts float64) *string {
 		d := time.Unix(int64(ts), 0).In(chicago).Format("2006-01-02")
-		return &d, nil
+		return &d
+	}
+	// Rounded down to the clock hour, and dropped after a day.
+	// The exact minute the house lost power is nobody else's business.
+	recentHour := func(ts float64) *int64 {
+		hour := time.Unix(int64(ts), 0).Truncate(time.Hour)
+		if s.now().Sub(hour) >= 24*time.Hour {
+			return nil
+		}
+		h := hour.Unix()
+		return &h
 	}
 	// expr takes the window to search. signal is the series the outage is read from.
-	last := func(expr, signal string) (lastDay, watchedSince *string, err error) {
+	last := func(expr, signal string) (lastDay *string, hour *int64, watchedSince *string, err error) {
 		for _, window := range outageWindows {
-			if lastDay, err = day(fmt.Sprintf(expr, window)); lastDay != nil || err != nil {
-				return lastDay, nil, err
+			ts, ok, err := a.scalar(ctx, fmt.Sprintf(expr, window))
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if ok {
+				return day(ts), recentHour(ts), nil, nil
 			}
 		}
-		watchedSince, err = day(`min(min_over_time(timestamp(` + signal + `)[1825d:1h]))`)
-		return nil, watchedSince, err
+		ts, ok, err := a.scalar(ctx, `min(min_over_time(timestamp(`+signal+`)[1825d:1h]))`)
+		if err != nil || !ok {
+			return nil, nil, nil, err
+		}
+		return nil, nil, day(ts), nil
 	}
 	// All four nodes booting within five minutes is a power cut, the same rule as the ClusterPowerLoss alert.
 	// The count of four stops a node-exporter rollout from matching while only one node reports.
-	out.LastPower, out.PowerWatchedSince, err = last(
+	out.LastPower, out.PowerHour, out.PowerWatchedSince, err = last(
 		`max_over_time((max(node_boot_time_seconds) and on() (max(node_boot_time_seconds) - min(node_boot_time_seconds) < 300) and on() (count(max by (instance) (node_boot_time_seconds)) >= 4))[%s:5m])`,
 		`node_boot_time_seconds`)
 	if err != nil {
 		return out, err
 	}
-	out.LastInternet, out.InternetWatchedSince, err = last(
+	out.LastInternet, out.InternetHour, out.InternetWatchedSince, err = last(
 		`max_over_time((timestamp(max(probe_success{probe_group="internet"}) == 0))[%s:30s])`,
 		`probe_success{probe_group="internet"}`)
 	return out, err

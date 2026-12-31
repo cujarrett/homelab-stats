@@ -34,7 +34,7 @@ The site reaches these at `https://mattjarrett.dev/api/stats/...`. Its nginx for
 
 A failed refresh serves the last good answer, so a Prometheus restart does not empty the section. Responses carry `Cache-Control: public, max-age=60` for Cloudflare.
 
-Outages are reported as a date only, and responses carry no guest workspace or pod names.
+Outages are reported as a date. For the first 24 hours, the response also gives the clock hour, never the minute. Responses carry no guest workspace or pod names.
 
 The last outage is searched for across everything the archive keeps. With none on record, the response gives the first day the archive watched for one.
 

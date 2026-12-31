@@ -83,6 +83,30 @@ func TestClusterRejectsUnknownRange(t *testing.T) {
 	}
 }
 
+func TestRecentOutageHour(t *testing.T) {
+	// The test clock reads 1792300000. The outage was 5 hours before, at 13 minutes and 20 seconds past the hour.
+	avail := fakeProm(t, []struct {
+		match   string
+		results []promResult
+	}{
+		{`avg_over_time`, one("99.99")},
+		{`min(node_boot_time_seconds) < 300`, one("1792214200")}, // 23h50m before, in a clock hour that began over 24 hours before
+		{`probe_success{probe_group="internet"}) == 0`, one("1792282000")},
+	})
+	defer avail.Close()
+
+	got, err := testServer("http://unused", avail.URL, "http://unused").availabilityStats(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.InternetHour == nil || *got.InternetHour != 1792281600 {
+		t.Errorf("internet hour = %v, want the start of the clock hour", got.InternetHour)
+	}
+	if got.PowerHour != nil {
+		t.Errorf("power hour = %v, want null once a day has passed", *got.PowerHour)
+	}
+}
+
 func TestCluster(t *testing.T) {
 	node := func(name, v string) promResult {
 		return promResult{labels: map[string]string{"nodename": name}, value: v}
@@ -145,6 +169,9 @@ func TestCluster(t *testing.T) {
 	// 1789872300 is 2026-09-19 22:45 in Chicago, already the 20th in UTC.
 	if got.LastPowerOutage == nil || *got.LastPowerOutage != "2026-09-19" {
 		t.Errorf("last power outage = %v, want the Chicago date 2026-09-19", got.LastPowerOutage)
+	}
+	if got.PowerOutageHour != nil {
+		t.Errorf("power outage hour = %v, want null for an outage older than a day", *got.PowerOutageHour)
 	}
 	if got.LastInternetOutage != nil {
 		t.Errorf("last internet outage = %v, want null with no outage on record", *got.LastInternetOutage)

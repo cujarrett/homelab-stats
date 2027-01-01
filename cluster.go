@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -37,13 +38,11 @@ type clusterStats struct {
 	Nodes                nodeTotals `json:"nodes"`
 	Pods                 int        `json:"pods"`
 	Apps                 appTotals  `json:"apps"`
-	// Requests1d: what the public sites answered in the last 24 hours, for every range.
-	Requests1d int        `json:"requests1d"`
-	Timestamps []int64    `json:"timestamps"`
-	PodSeries  []*float64 `json:"podSeries"`
-	PerNode    []nodeStat `json:"perNode"`
-	Network    network    `json:"network"`
-	Disk       disk       `json:"disk"`
+	Timestamps           []int64    `json:"timestamps"`
+	PodSeries            []*float64 `json:"podSeries"`
+	PerNode              []nodeStat `json:"perNode"`
+	Network              network    `json:"network"`
+	Disk                 disk       `json:"disk"`
 }
 
 type nodeTotals struct {
@@ -62,6 +61,7 @@ type nodeStat struct {
 	Name         string     `json:"name"`
 	Role         string     `json:"role"`
 	Pods         int        `json:"pods"`
+	Apps         []string   `json:"apps"`
 	Cores        int        `json:"cores"`
 	MemoryBytes  float64    `json:"memoryBytes"`
 	TemperatureC *float64   `json:"temperatureC"`
@@ -105,9 +105,22 @@ const byNode = `* on(instance) group_left(nodename) node_uname_info`
 // Pods on every cluster. Metrics from fleet-hub carry a fleet_hub_ prefix.
 const runningPods = `count({__name__=~"(fleet_hub_)?kube_pod_status_phase",phase="Running"} == 1)`
 
-// Requests Traefik passed to the public sites. Internal tools and machine endpoints are left out,
-// because Grafana alone would double the number. A new site joins by adding its namespace here.
-const siteRequests = `sum(increase(traefik_service_requests_total{exported_service=~"httproute-(guest-.*|jerks|js-pollock|kentjarrett-com|launchpad|mattjarrett-com|mattjarrett-dev|my-vinyl-my-vinyl-gw|platform-connections-demo|platform-graph-demo|roundtrip)-.*"}[1d]))`
+// The only apps whose machine is public, by namespace and Deployment.
+// Anything missing here, such as a guest's app, never leaves the cluster.
+var publicApps = map[string]string{
+	"graph-prod/storefront":                      "Graph storefront",
+	"jerks/jerks":                                "Jerks",
+	"js-pollock/js-pollock":                      "JS Pollock",
+	"launchpad/launchpad":                        "Launchpad",
+	"launchpad/launchpad-api":                    "Launchpad API",
+	"mattjarrett-dev/mattjarrett-dev":            "mattjarrett.dev",
+	"my-vinyl/my-vinyl":                          "My Vinyl",
+	"my-vinyl/my-vinyl-api":                      "My Vinyl API",
+	"my-vinyl/my-vinyl-api-cache-redis":          "My Vinyl cache",
+	"platform-connections-demo/authorized-api":   "Connections API",
+	"platform-connections-demo/connections-demo": "Connections demo",
+	"platform-graph-demo/graph-demo":             "Graph demo",
+}
 
 func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clusterStats, error) {
 	out := clusterStats{Range: key}
@@ -132,7 +145,6 @@ func (s *server) cluster(ctx context.Context, key string, rng clusterRange) (clu
 		{`count(kube_node_info)`, &out.Nodes.Total},
 		{`count(node_cpu_seconds_total{mode="idle"})`, &out.Nodes.Cores},
 		{runningPods, &out.Pods},
-		{siteRequests, &out.Requests1d},
 		{`count(argocd_app_info)`, &out.Apps.Total},
 		{`count(argocd_app_info{health_status="Healthy",sync_status="Synced"})`, &out.Apps.Synced},
 	}
@@ -189,6 +201,7 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 			// Every chart starts as gaps, so a machine too new to have history still sends full arrays.
 			nodes[name] = &nodeStat{
 				Name:        name,
+				Apps:        []string{},
 				Temperature: make([]*float64, len(grid)),
 				CPU:         make([]*float64, len(grid)),
 				Memory:      make([]*float64, len(grid)),
@@ -268,6 +281,20 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 			n.Pods = int(sm.value)
 		}
 	}
+	apps, err := m.query(ctx, `count by (node, namespace, created_by_name)(kube_pod_info{created_by_kind="ReplicaSet"} and on(namespace, pod) (kube_pod_status_phase{phase="Running"} == 1))`)
+	if err != nil {
+		return nil, err
+	}
+	for _, sm := range apps {
+		// A ReplicaSet is named <deployment>-<hash>.
+		replicaSet := sm.labels["created_by_name"]
+		deployment := replicaSet[:max(0, strings.LastIndex(replicaSet, "-"))]
+		name, public := publicApps[sm.labels["namespace"]+"/"+deployment]
+		// A rollout has two ReplicaSets for a moment, and the app is still listed once.
+		if n := nodes[sm.labels["node"]]; n != nil && public && !slices.Contains(n.Apps, name) {
+			n.Apps = append(n.Apps, name)
+		}
+	}
 
 	out := make([]nodeStat, 0, len(nodes))
 	for _, n := range nodes {
@@ -275,6 +302,7 @@ func (s *server) perNode(ctx context.Context, start, end time.Time, rng clusterR
 		if n.Name == "" || n.MemoryBytes == 0 {
 			continue
 		}
+		sort.Strings(n.Apps)
 		out = append(out, *n)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

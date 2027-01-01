@@ -27,7 +27,7 @@ The site reaches these at `https://mattjarrett.dev/api/stats/...`. Its nginx for
 | Method | Path | Cached | Description |
 |---|---|---|---|
 | `GET` | `/healthz` | | Readiness probe |
-| `GET` | `/stats/cluster?range=1d\|7d\|30d` | 1 min | Availability, outage dates, node, pod and app totals, requests to the public sites in the last day, CPU and memory per node, network and disk throughput |
+| `GET` | `/stats/cluster?range=1d\|7d\|30d` | 1 min | Availability, outage dates, node, pod and app totals, CPU and memory per node, which public apps run on each node, network and disk throughput |
 | `GET` | `/stats/platform` | 5 min | Platform resources running by type, and Launchpad workspace build times over 30 days |
 | `GET` | `/stats/attacks` | 5 min | Scanner probes against the public sites in the last 30 days: totals, probes per 12 hours, the US cities they came from, the kinds of file they asked for, and which wall answered them, including the requests Cloudflare stopped first |
 | `GET` | `/stats/automerge` | 10 min | Dependency PR merges per day, automatic and by hand, from 30 days before automerge went live. `merges` has one row per PR: when it merged, seconds open, and `1` when automatic |
@@ -35,7 +35,7 @@ The site reaches these at `https://mattjarrett.dev/api/stats/...`. Its nginx for
 
 A failed refresh serves the last good answer, so a Prometheus restart does not empty the section. Every other `/stats` response carries `Cache-Control: public, max-age=60` for Cloudflare.
 
-Outages are reported as a date. For the first 24 hours, the response also gives the clock hour, never the minute. Responses carry no guest workspace or pod names.
+Outages are reported as a date. For the first 24 hours, the response also gives the clock hour, never the minute. Responses carry no guest workspace or pod names. Apps are named only from the `publicApps` list in `cluster.go`.
 
 The last outage is searched for across everything the archive keeps. With none on record, the response gives the first day the archive watched for one.
 

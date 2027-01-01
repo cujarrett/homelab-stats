@@ -108,6 +108,9 @@ func TestRecentOutageHour(t *testing.T) {
 }
 
 func TestCluster(t *testing.T) {
+	pod := func(namespace, replicaSet string) promResult {
+		return promResult{labels: map[string]string{"node": "prod-new-vm-1", "namespace": namespace, "created_by_name": replicaSet}, value: "1"}
+	}
 	node := func(name, v string) promResult {
 		return promResult{labels: map[string]string{"nodename": name}, value: v}
 	}
@@ -121,7 +124,6 @@ func TestCluster(t *testing.T) {
 		{`(fleet_hub_)?kube_pod_status_phase`, one("145")},
 		{`health_status="Healthy"`, one("44")},
 		{`count(argocd_app_info)`, one("45")},
-		{`traefik_service_requests_total`, one("19432.6")},
 		{`sum(node_memory_MemTotal_bytes)`, one("42000000000")},
 		{`node_network_receive`, one("1300000")},
 		{`node_network_transmit`, one("1400000")},
@@ -133,6 +135,10 @@ func TestCluster(t *testing.T) {
 		{`max by (nodename)(node_memory_MemTotal_bytes`, []promResult{node("node-1", "8000000000"), node("fleet-hub-control-plane-1", "16000000000"), node("prod-new-vm-1", "8000000000")}},
 		{`node_hwmon_temp_celsius`, []promResult{node("node-1", "41.456"), node("fleet-hub-control-plane-1", "44")}},
 		{`count by (node)(kube_pod_info`, []promResult{{labels: map[string]string{"node": "fleet-hub-control-plane-1"}, value: "8"}}},
+		{`count by (node, namespace, created_by_name)`, []promResult{
+			pod("my-vinyl", "my-vinyl-api-7b7547c65"), pod("jerks", "jerks-6b78c47946"), pod("jerks", "jerks-5f9c"),
+			pod("guest-haunted-toaster", "jerks-6b78c47946"), pod("launchpad", "secret-thing-6b78c47946"), pod("jerks", "nodash"),
+		}},
 		{`node_uname_info{job="proxmox-hosts"}`, []promResult{node("node-1", "1")}},
 	})
 	defer main.Close()
@@ -187,9 +193,6 @@ func TestCluster(t *testing.T) {
 	if got.Nodes != (nodeTotals{Ready: 4, Total: 4, Cores: 16, MemoryBytes: 42e9}) || got.Pods != 145 || got.Apps != (appTotals{Synced: 44, Total: 45}) {
 		t.Errorf("totals = %+v pods %d apps %+v", got.Nodes, got.Pods, got.Apps)
 	}
-	if got.Requests1d != 19432 {
-		t.Errorf("requests in the last day = %d, want 19432", got.Requests1d)
-	}
 	if len(got.Timestamps) != 48 || len(got.PodSeries) != 48 {
 		t.Fatalf("1d grid has %d timestamps and %d pod points, want 48", len(got.Timestamps), len(got.PodSeries))
 	}
@@ -205,6 +208,10 @@ func TestCluster(t *testing.T) {
 	// A VM newer than the last grid point has a memory reading now and no history yet.
 	if vm := got.PerNode[2]; len(vm.CPU) != 48 || len(vm.Memory) != 48 || len(vm.Temperature) != 48 {
 		t.Errorf("%s has %d cpu, %d memory and %d temperature points, want 48 gaps each", vm.Name, len(vm.CPU), len(vm.Memory), len(vm.Temperature))
+	}
+	// Only listed apps are named, once each, so a guest's app or an unlisted one stays private.
+	if fmt.Sprint(got.PerNode[2].Apps) != "[Jerks My Vinyl API]" || got.PerNode[0].Apps == nil {
+		t.Errorf("apps = %q on %s, want only the public ones", got.PerNode[2].Apps, got.PerNode[2].Name)
 	}
 	if len(got.PerNode[1].Temperature) != 48 || *got.PerNode[1].Temperature[0] != 41.46 {
 		t.Errorf("node-1 temperature series = %v, want 48 points starting at 41.46", got.PerNode[1].Temperature)
